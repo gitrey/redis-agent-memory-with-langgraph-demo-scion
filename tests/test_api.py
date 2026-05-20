@@ -1,12 +1,11 @@
 """API endpoint tests using FastAPI TestClient.
 
-get_service() is called directly (not via Depends), so we patch it at the
-module level. agent_memory_client() is also patched so no real Redis
-connection is attempted.
+get_service() is called directly, so we patch it at the module level.
+All endpoints are async and correctly mocked via AsyncMock.
 """
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, AsyncMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,24 +18,30 @@ from backend.memory import TurnResult
 # Shared fixtures
 # ---------------------------------------------------------------------------
 
+def _make_turn_result(**kwargs) -> TurnResult:
+    defaults = dict(
+        session_id="session-abc12345",
+        user_text="Hello",
+        assistant_text="Hi there!",
+        session_context=["user: Hello"],
+        long_term_memories=["Prefers Delta"],
+        extracted_memories=["User said hello"],
+    )
+    return TurnResult(**{**defaults, **kwargs})
+
+
 @pytest.fixture
 def mock_service():
-    return MagicMock()
-
-
-@pytest.fixture
-def mock_agent_memory():
-    """A MagicMock that works correctly as a context manager."""
     m = MagicMock()
-    m.__enter__ = MagicMock(return_value=m)
-    m.__exit__ = MagicMock(return_value=False)
+    m.read_session_context = AsyncMock(return_value=[])
+    m.delete_session_memory = AsyncMock(return_value=None)
+    m.run_turn = AsyncMock(return_value=_make_turn_result())
     return m
 
 
 @pytest.fixture
-def client(mock_service, mock_agent_memory):
-    with patch("backend.app.get_service", return_value=mock_service), \
-         patch("backend.app.agent_memory_client", return_value=mock_agent_memory):
+def client(mock_service):
+    with patch("backend.app.get_service", return_value=mock_service):
         yield TestClient(app)
 
 
@@ -57,24 +62,16 @@ class TestHealthEndpoint:
 # ---------------------------------------------------------------------------
 
 class TestReadinessEndpoint:
-    def test_happy_path_returns_200(self, mock_service, mock_agent_memory):
-        health_response = MagicMock()
-        health_response.model_dump.return_value = {"status": "ok"}
-        mock_agent_memory.health.return_value = health_response
-
-        with patch("backend.app.get_service", return_value=mock_service), \
-             patch("backend.app.agent_memory_client", return_value=mock_agent_memory):
+    def test_happy_path_returns_200(self, mock_service):
+        with patch("backend.app.get_service", return_value=mock_service):
             response = TestClient(app).get("/api/ready")
 
         assert response.status_code == 200
         assert response.json()["status"] == "ok"
         assert response.json()["agent_memory"]["status"] == "ok"
 
-    def test_returns_503_when_memory_unreachable(self, mock_service, mock_agent_memory):
-        mock_agent_memory.health.side_effect = RuntimeError("connection refused")
-
-        with patch("backend.app.get_service", return_value=mock_service), \
-             patch("backend.app.agent_memory_client", return_value=mock_agent_memory):
+    def test_returns_503_when_memory_unreachable(self, mock_service):
+        with patch("backend.app.get_service", side_effect=RuntimeError("connection refused")):
             response = TestClient(app).get("/api/ready")
 
         assert response.status_code == 503
@@ -116,7 +113,7 @@ class TestGetSessionMemoryEndpoint:
         assert data["short_term_memory"] == ["user: hello", "assistant: hi"]
 
     def test_returns_502_on_service_error(self, client, mock_service):
-        mock_service.read_session_context.side_effect = RuntimeError("Redis down")
+        mock_service.read_session_context.side_effect = RuntimeError("Service error")
         assert client.get("/api/sessions/session-abc12345/memory").status_code == 502
 
 
@@ -136,25 +133,13 @@ class TestDeleteSessionMemoryEndpoint:
         assert data["short_term_memory"] == []
 
     def test_returns_502_on_service_error(self, client, mock_service):
-        mock_service.delete_session_memory.side_effect = RuntimeError("Redis down")
+        mock_service.delete_session_memory.side_effect = RuntimeError("Service error")
         assert client.delete("/api/sessions/session-abc12345/memory").status_code == 502
 
 
 # ---------------------------------------------------------------------------
 # POST /api/chat
 # ---------------------------------------------------------------------------
-
-def _make_turn_result(**kwargs) -> TurnResult:
-    defaults = dict(
-        session_id="session-abc12345",
-        user_text="Hello",
-        assistant_text="Hi there!",
-        session_context=["user: Hello"],
-        long_term_memories=["Prefers Delta"],
-        extracted_memories=["User said hello"],
-    )
-    return TurnResult(**{**defaults, **kwargs})
-
 
 class TestChatEndpoint:
     def test_returns_200(self, client, mock_service):
@@ -175,9 +160,8 @@ class TestChatEndpoint:
         mock_service.run_turn.return_value = _make_turn_result(session_id="session-generated")
         response = client.post("/api/chat", json={"message": "Hi"})
         assert response.status_code == 200
-        # run_turn is called with positional args: (agent_memory, session_id, message)
         positional_args = mock_service.run_turn.call_args.args
-        assert positional_args[1].startswith("session-")
+        assert positional_args[0].startswith("session-")
 
     def test_rejects_empty_message(self, client):
         assert client.post("/api/chat", json={"message": ""}).status_code == 422

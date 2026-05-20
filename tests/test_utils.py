@@ -286,4 +286,4 @@ class TestExplainAgentMemoryError:
 
     def test_message_contains_env_var_hint(self):
         result = explain_agent_memory_error("op", Exception("x"))
-        assert "AGENT_MEMORY_SERVER_URL" in str(result)
+        assert "GCP_PROJECT" in str(result)
