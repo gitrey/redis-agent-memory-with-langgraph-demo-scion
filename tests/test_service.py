@@ -224,3 +224,78 @@ class TestRunTurnDeduplication:
 
         service.memory_service.add_events_to_memory.assert_not_called()
         assert result.extracted_memories == []
+
+
+# ---------------------------------------------------------------------------
+# Agent Configuration & Initialization
+# ---------------------------------------------------------------------------
+
+class TestAgentInitialization:
+    def test_agent_name_normalization(self):
+        config = DemoConfig(
+            openai_model="gemini-2.5-flash",
+            agent_memory_server_url="https://memory.example.com",
+            agent_memory_store_id="store-test",
+            agent_memory_api_key="key-test",
+            owner_id="testuser",
+            namespace="test-ns",
+            agent_id="travel-agent-123-demo",
+        )
+        with patch("backend.memory.GenAIClient"), patch("backend.memory.Runner"):
+            service = ADKAgentMemoryService(config)
+            
+        assert service.agent_name == "travel_agent_123_demo"
+        assert service.agent.name == "travel_agent_123_demo"
+
+    def test_agent_model_mapping(self):
+        config = DemoConfig(
+            openai_model="gpt-4o",
+            agent_memory_server_url="https://memory.example.com",
+            agent_memory_store_id="store-test",
+            agent_memory_api_key="key-test",
+            owner_id="testuser",
+            namespace="test-ns",
+            agent_id="test-agent",
+        )
+        with patch("backend.memory.GenAIClient"), patch("backend.memory.Runner"):
+            service = ADKAgentMemoryService(config)
+            
+        assert service.model_name == "gemini-2.5-flash"
+        assert service.agent.model == "gemini-2.5-flash"
+
+    def test_agent_instructions_and_tools(self):
+        with patch("backend.memory.GenAIClient"), patch("backend.memory.Runner"):
+            service = ADKAgentMemoryService(DEMO_CONFIG)
+            
+        assert "polished travel concierge" in service.agent.instruction
+        assert any(getattr(t, "name", "") == "preload_memory" for t in service.agent.tools)
+
+    def test_dynamic_service_selection_local(self):
+        with patch("backend.memory.GenAIClient"), patch("backend.memory.Runner"), \
+             patch.dict("os.environ", {}, clear=True):
+            service = ADKAgentMemoryService(DEMO_CONFIG)
+            
+        from google.adk.sessions.in_memory_session_service import InMemorySessionService
+        from google.adk.memory.in_memory_memory_service import InMemoryMemoryService
+        assert isinstance(service.session_service, InMemorySessionService)
+        assert isinstance(service.memory_service, InMemoryMemoryService)
+
+    def test_dynamic_service_selection_cloud(self):
+        with patch("backend.memory.GenAIClient"), patch("backend.memory.Runner"), \
+             patch("backend.memory.VertexAiSessionService") as mock_session_svc, \
+             patch("backend.memory.VertexAiMemoryBankService") as mock_memory_svc, \
+             patch.dict("os.environ", {"GCP_PROJECT": "my-project-123", "AGENT_ENGINE_ID": "engine-456"}):
+            service = ADKAgentMemoryService(DEMO_CONFIG)
+            
+        mock_session_svc.assert_called_once_with(
+            project="my-project-123",
+            location="us-central1",
+            agent_engine_id="engine-456"
+        )
+        mock_memory_svc.assert_called_once_with(
+            project="my-project-123",
+            location="us-central1",
+            agent_engine_id="engine-456"
+        )
+        assert service.session_service == mock_session_svc.return_value
+        assert service.memory_service == mock_memory_svc.return_value
