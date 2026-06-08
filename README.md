@@ -17,6 +17,7 @@ The demo runs as a lightweight web app. You chat with the agent, observe how ses
 - [Resources](#resources)
 - [Maintainers](#maintainers)
 - [License](#license)
+- [Documentation](#documentation)
 
 ## Demo Objectives
 
@@ -195,6 +196,14 @@ The tests are organized into three files under `tests/`:
 
 **Maintainers:**
 - Ricardo Ferreira — [@riferrei](https://github.com/riferrei)
+
+## Documentation
+
+Detailed documentation for this project can be found in the `docs/` directory:
+
+- [API Specification](docs/api/openapi.yaml) (OpenAPI 3.0)
+- [System Architecture](docs/architecture/overview.md) (Design and Data Flows)
+- [Documentation Backlog](docs/BACKLOG.md) (Planned updates)
 
 ## License
 

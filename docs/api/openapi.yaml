@@ -1,0 +1,158 @@
+openapi: 3.0.3
+info:
+  title: Redis Agent Memory with LangGraph Demo API
+  description: API for a travel concierge agent with short-term and long-term memory powered by Redis Agent Memory and LangGraph.
+  version: 1.0.0
+servers:
+  - url: /api
+    description: Base URL for the API
+paths:
+  /health:
+    get:
+      summary: Backend liveness check
+      responses:
+        '200':
+          description: Backend is alive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+  /ready:
+    get:
+      summary: Backend readiness check
+      description: Checks backend and Redis Agent Memory connectivity.
+      responses:
+        '200':
+          description: Backend is ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+        '503':
+          description: Redis Agent Memory is not ready
+  /sessions:
+    post:
+      summary: Start a new session
+      responses:
+        '200':
+          description: New session created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+  /sessions/{session_id}/memory:
+    parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Read current session short-term memory
+      responses:
+        '200':
+          description: Session memory retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionMemoryResponse'
+        '502':
+          description: Upstream error from Redis Agent Memory
+    delete:
+      summary: Delete current session short-term memory
+      responses:
+        '200':
+          description: Session memory deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionMemoryResponse'
+        '502':
+          description: Upstream error from Redis Agent Memory
+  /chat:
+    post:
+      summary: Run one agent turn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+      responses:
+        '200':
+          description: Agent response and memory updates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatResponse'
+        '502':
+          description: Upstream error from Redis Agent Memory or LLM
+components:
+  schemas:
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: ok
+    ReadinessResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: ok
+        agent_memory:
+          $ref: '#/components/schemas/AgentMemoryHealthResponse'
+    AgentMemoryHealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: ok
+    SessionResponse:
+      type: object
+      properties:
+        session_id:
+          type: string
+          example: session-12345
+    SessionMemoryResponse:
+      type: object
+      properties:
+        session_id:
+          type: string
+        short_term_memory:
+          type: array
+          items:
+            type: string
+    ChatRequest:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          minLength: 1
+        session_id:
+          type: string
+          nullable: true
+    ChatResponse:
+      type: object
+      properties:
+        session_id:
+          type: string
+        user_message:
+          type: string
+        assistant_message:
+          type: string
+        short_term_memory:
+          type: array
+          items:
+            type: string
+        long_term_memory:
+          type: array
+          items:
+            type: string
+        extracted_long_term_memory:
+          type: array
+          items:
+            type: string
